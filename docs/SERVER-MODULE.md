@@ -72,6 +72,32 @@ no price setting and always shows what the server sends.
    your values. Negative, fractional, too-large, non-numeric, duplicate or
    disallowed-currency entries are all rejected this way.
 
+### Prices that survive updates: `fpxport_config.lua` (1.3.0)
+
+An update of the server (or of FFXIPort) replaces `fpxport.lua`, and with it
+any price you changed there. Put your prices in their own file instead:
+
+`modules/custom/lua/fpxport_config.lua` (no update ships or overwrites it):
+
+```lua
+return {
+    prices = {
+        H = { { cur = 'g', amount = 0 } },                                -- Home Points free
+        S = { { cur = 'g', amount = 500 }, { cur = 'c', amount = 50 } },  -- Survival Guides
+    },
+    sameCityFree = true,
+}
+```
+
+* Each category the file names replaces that category; the others keep the
+  prices in `fpxport.lua`.
+* The same rules and checks as above apply (an invalid entry is logged as
+  `CONFIG ERROR` and that category keeps its default).
+* A file that cannot be read or does not return a table is logged as
+  `CONFIG ERROR` and ignored. Without the file nothing changes.
+* The map-server log says `[fpxport] travel prices read from ...` when it was
+  used. Restart the map server after changing it.
+
 Players get the new prices at their next sync (login, zone change, or
 `/port sync`). A player who still sees an old price and presses Teleport is
 refused with "The price has changed", is **not** charged, and gets the new

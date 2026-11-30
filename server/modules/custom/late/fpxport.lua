@@ -1424,7 +1424,62 @@ end
 -- Module registration (LSB module loader)
 -----------------------------------
 xi = xi or {}
--- 1.2.0: validate the configured prices once at load (errors are logged).
+-- 1.3.0: a server owner's own prices, in a file no update ships or overwrites:
+--   modules/custom/lua/fpxport_config.lua
+--   return {
+--       prices = { H = { { cur = 'g', amount = 0 } }, S = { { cur = 'g', amount = 500 }, { cur = 'c', amount = 50 } } },
+--       sameCityFree = true,
+--   }
+-- Each category it names replaces that category of M.config.prices; the others keep the defaults above. It is checked
+-- exactly like M.config (an invalid entry is logged as CONFIG ERROR and that category keeps its default). Without the
+-- file nothing changes. Read when the map server (re)loads this module.
+M.USER_CONFIG = 'modules/custom/lua/fpxport_config.lua'
+
+function M.loadUserConfig(path)
+    path = path or M.USER_CONFIG
+    local f = io.open(path, 'r')
+
+    if f == nil then
+        return false
+    end
+
+    f:close()
+
+    local chunk, err = loadfile(path)
+    local ok, cfg = false, nil
+
+    if chunk ~= nil then
+        ok, cfg = pcall(chunk)
+    end
+
+    if not ok or type(cfg) ~= 'table' then
+        pcall(M.log, string.format('[fpxport] CONFIG ERROR %s: %s. Using the prices in fpxport.lua.', path,
+            tostring(chunk == nil and err or (ok and 'it must return a table' or cfg))))
+        return false
+    end
+
+    if cfg.prices ~= nil then
+        if type(cfg.prices) ~= 'table' then
+            pcall(M.log, string.format('[fpxport] CONFIG ERROR %s: prices must be a table. Using the prices in fpxport.lua.', path))
+        else
+            for _, cat in ipairs({ 'H', 'S', 'G', 'R' }) do
+                if cfg.prices[cat] ~= nil then
+                    M.config.prices[cat] = cfg.prices[cat]
+                end
+            end
+        end
+    end
+
+    if cfg.sameCityFree ~= nil then
+        M.config.sameCityFree = cfg.sameCityFree
+    end
+
+    pcall(M.log, '[fpxport] travel prices read from ' .. path)
+    return true
+end
+
+-- 1.2.0: validate the configured prices once at load (errors are logged). 1.3.0: after the owner's fpxport_config.lua
+pcall(M.loadUserConfig)
 M.applyConfig()
 
 xi.fpxport = M

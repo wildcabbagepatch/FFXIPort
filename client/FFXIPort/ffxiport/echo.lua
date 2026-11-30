@@ -35,9 +35,16 @@ E.enabled     = true
 E.WINDOW_MS   = 3000
 E.MAX_PENDING = 4
 
+-- 1.3.0 (Discord "Strange chat command on login"): right after login the game refuses typed commands. It shows
+-- ">> /say <command>" and then "...A command error occurred." instead of the echo. Both lines of one of FFXIPort's own
+-- commands are recognised (and hidden in quiet mode); the entry comes back with refused = true so the owner can
+-- send it again. The error line is only accepted within ERROR_MS after the refused echo.
+E.ERROR_MS = 2000
+
 local S = {
     pending = {},
-    stats   = { expected = 0, matched = 0, hidden = 0, expired = 0, withdrawn = 0, cleared = 0, refused = 0 },
+    errorUntil = nil, -- 1.3.0: a refused echo was seen; its "command error" line may follow until then
+    stats   = { expected = 0, matched = 0, hidden = 0, expired = 0, withdrawn = 0, cleared = 0, refused = 0, clientRefused = 0 },
 }
 
 -- True only for the exact FPX/1 command shapes FFXIPort itself generates
@@ -138,9 +145,40 @@ local function consume(text, name, t)
             S.stats.matched = S.stats.matched + 1
             return p
         end
+
+        -- 1.3.0: the game refused the command (">> /say <command>"): exactly this command, nothing else
+        local refusedLine = string.match(norm, '^>>%s*/say%s+(.+)$') or string.match(norm, '^>>%s*(.+)$')
+        if refusedLine == p.line then
+            table.remove(S.pending, i)
+            S.stats.clientRefused = S.stats.clientRefused + 1
+            S.errorUntil = t + E.ERROR_MS
+            p.refused = true
+            return p
+        end
     end
 
     return nil
+end
+
+-- 1.3.0: the game's "...A command error occurred." line right after a refused echo of our own command
+local function consumeError(text, t)
+    if S.errorUntil == nil or t > S.errorUntil then
+        S.errorUntil = nil
+        return false
+    end
+
+    local norm = E.normalize(text)
+    if norm ~= nil and string.match(norm, 'A command error occurred%.?$') then
+        S.errorUntil = nil
+        return true
+    end
+
+    return false
+end
+
+-- 1.3.0: true while a "command error" line of a refused command of ours may still come
+function E.awaitingError(t)
+    return S.errorUntil ~= nil and (type(t) ~= 'number' or t <= S.errorUntil)
 end
 
 -- Decision for one text_in event. texts: the candidate strings of the event
@@ -149,8 +187,19 @@ end
 -- matched AND the chat level is quiet. Never modifies anything but this
 -- module's own expectations.
 function E.filter(texts, name, level, t)
-    if not E.enabled or #S.pending == 0 or type(t) ~= 'number' then
+    if not E.enabled or type(t) ~= 'number' or (#S.pending == 0 and not E.awaitingError(t)) then
         return false, nil
+    end
+
+    -- 1.3.0: the "command error" line after a refused echo (no entry: the echo already reported the refusal)
+    for _, text in ipairs(texts or {}) do
+        if consumeError(text, t) then
+            if level == 'quiet' then
+                S.stats.hidden = S.stats.hidden + 1
+            end
+
+            return level == 'quiet', nil
+        end
     end
 
     prune(t)
@@ -182,6 +231,7 @@ function E.clear()
     end
 
     S.pending = {}
+    S.errorUntil = nil
 end
 
 function E.pendingCount() return #S.pending end

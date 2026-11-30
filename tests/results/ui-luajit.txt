@@ -1,4 +1,4 @@
-# executed 2026-11-18 14:45:07 +01:00 with LuaJIT 2.1.1720049189 -- Copyright (C) 2005-2023 Mike Pall. https://luajit.org/ on FFXIPort 1.2.0; exit code 0
+# executed 2026-12-01 00:10:51 +01:00 with LuaJIT 2.1.1720049189 -- Copyright (C) 2005-2023 Mike Pall. https://luajit.org/ on FFXIPort 1.3.0; exit code 0
 PASS  defaults and settings > defaults: Classic, 100 %, All expansions, floating button hidden
 PASS  defaults and settings > invalid stored values fall back to safe defaults without errors
 PASS  defaults and settings > a settings file without the new keys (1.1.0) loads with defaults and keeps favourites
@@ -39,4 +39,12 @@ PASS  rc.2: settings before login > layer check: an override left in place is ig
 PASS  rc.2: settings before login > layer check: after saving a drag, the saved position is used (no lingering runtime position)
 PASS  rc.2: settings before login > favourites and saved settings survive the pre-login session
 PASS  rc.2: settings before login > reset position returns to the default
-ui (mocked ImGui): 40 passed, 0 failed, 40 total
+PASS  1.3.0 sorting and close after travel > defaults: game order, close after travel off; bad values fall back
+PASS  1.3.0 sorting and close after travel > clicking a column header sorts: ascending, descending, then game order again
+PASS  1.3.0 sorting and close after travel > the Options button reads "Options" and its tooltip names the choices
+PASS  1.3.0 sorting and close after travel > close after travel: the checkbox saves it per character
+PASS  1.3.0 shared theme (config/addons/xiforever/<Name>_<Id>/ui.cfg) > no file: no shared theme (FFXIPort keeps its own)
+PASS  1.3.0 shared theme (config/addons/xiforever/<Name>_<Id>/ui.cfg) > picking writes the theme line and keeps the other lines
+PASS  1.3.0 shared theme (config/addons/xiforever/<Name>_<Id>/ui.cfg) > an unknown theme name counts as none; read again after POLL_MS and when the character changes
+PASS  1.3.0 shared theme (config/addons/xiforever/<Name>_<Id>/ui.cfg) > the window uses the shared theme while one is chosen, and a dot click writes it
+ui (mocked ImGui): 48 passed, 0 failed, 48 total

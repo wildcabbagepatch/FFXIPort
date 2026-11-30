@@ -109,7 +109,7 @@ local ok, err = pcall(dofile, root .. '/client/FFXIPort/FFXIPort.lua')
 H.it('addon entry point loads with Ashita stubs', function ()
     H.truthy(ok, tostring(err))
     H.eq(addon.name, 'FFXIPort')
-    H.truthy(addon.version:match('^1%.2%.0'))
+    H.truthy(addon.version:match('^1%.3%.0'))
 end)
 
 if not ok then
@@ -122,7 +122,7 @@ fire('load', {})
 
 H.describe('addon flow', function ()
     H.it('automatic initial sync over 0x017 packets; frames hidden from chat', function ()
-        tick(4000)
+        tick(8000) -- (1.3.0: the first sync waits 6 s of readiness, was 2 s)
         H.truthy(#queued >= 1, 'a request was queued')
         H.truthy(queued[1]:match('^/say !fpx 1 %x+ %x%x%x%x SYNC$'), queued[1])
         H.truthy((W.lastSeen or 0) >= 2, 'frames delivered')

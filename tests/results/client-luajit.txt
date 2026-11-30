@@ -1,4 +1,4 @@
-# executed 2026-11-18 14:45:06 +01:00 with LuaJIT 2.1.1720049189 -- Copyright (C) 2005-2023 Mike Pall. https://luajit.org/ on FFXIPort 1.2.0; exit code 0
+# executed 2026-12-01 00:10:51 +01:00 with LuaJIT 2.1.1720049189 -- Copyright (C) 2005-2023 Mike Pall. https://luajit.org/ on FFXIPort 1.3.0; exit code 0
 PASS  codec > adler32 reference value and offers/bitmap parsing
 PASS  codec > request lines match the server grammar
 PASS  codec > body parsing rejects duplicate keys and wrong version
@@ -47,7 +47,8 @@ PASS  travel: refusals and currency safety > state refusal (engaged) charges not
 PASS  travel: refusals and currency safety > locked destinations cannot be submitted locally
 PASS  travel: refusals and currency safety > a second trip while one is outstanding is refused locally
 PASS  travel: failed or interrupted > no answer: unknown outcome, never retried, refresh sync lifts the block
-PASS  travel: failed or interrupted > zone change before the answer: unknown, a later reply is not applied
+PASS  travel: failed or interrupted > zone change before the answer, ending at the destination: travel complete, then a refresh sync
+PASS  travel: failed or interrupted > zone change before the answer, ending elsewhere: unknown, a later reply is not applied
 PASS  travel: failed or interrupted > queued trip is cancelled when a zone change starts before sending
 PASS  travel: failed or interrupted > server-side move failure: correction E INTERNAL ends the accepted trip as failed + refunded
 PASS  travel: final outcome and corrections > correction E UNSURE: uncertain outcome, reconciliation required, never success or refund
@@ -67,6 +68,11 @@ PASS  pricing in the client > confirmed prices are displayed; same-city destinat
 PASS  pricing in the client > custom server prices reach the client preview and are what the client sends
 PASS  pricing in the client > from Chateau d'Oraguille (no Home Point) San d'Oria is free and other cities are paid
 PASS  quiet chat and echo suppression > own FPX request echoes are hidden in quiet only
+PASS  quiet chat and echo suppression > the first sync waits 6 s after login (1.3.0)
+PASS  quiet chat and echo suppression > a command the game refused: both lines hidden, the sync sent again quietly (1.3.0)
+PASS  quiet chat and echo suppression > only our own refused command is recognised (1.3.0)
+PASS  quiet chat and echo suppression > a refused trip command ends the trip with "nothing requested" (1.3.0)
+PASS  quiet chat and echo suppression > an accepted trip, and an arrival whose reply was lost, signal onAccepted (close after travel, 1.3.0)
 PASS  quiet chat and echo suppression > frames never reach chat; protocol info only in debug
 PASS  favourites and per-character settings > favourites and payment method persist per character
-client: 70 passed, 0 failed, 70 total
+client: 76 passed, 0 failed, 76 total

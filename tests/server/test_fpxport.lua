@@ -828,6 +828,65 @@ H.describe('configurable prices', function()
         load()
         H.eq(S.applyConfig(), 0)
     end)
+
+    -- 1.3.0: a server owner's prices in modules/custom/lua/fpxport_config.lua (no update overwrites it)
+    local function writeCfg(text)
+        local path = os.tmpname()
+        local f = io.open(path, 'w'); f:write(text); f:close()
+        return path
+    end
+
+    H.it('fpxport_config.lua: its categories replace the defaults; the others stay; then synced and charged', function()
+        load()
+        logs = {}
+        S.log = function(t) logs[#logs + 1] = t end
+        local path = writeCfg("return { prices = { H = { { cur = 'g', amount = 0 } }, S = { { cur = 'g', amount = 500 }, { cur = 'c', amount = 50 } } } }")
+        H.truthy(S.loadUserConfig(path))
+        H.eq(S.applyConfig(), 0)
+        H.eq(S.encodeOffers(S.active.prices.H), 'f0')
+        H.eq(S.encodeOffers(S.active.prices.S), 'g500+c50')
+        H.eq(S.encodeOffers(S.active.prices.G), S.encodeOffers(S.DEFAULT_PRICES.G), 'not named: the default')
+        H.truthy(logs[#logs]:find('travel prices read from', 1, true))
+        local p = L.player({ hp = { 9 }, zone = 100, gil = 0, cp = 0 })
+        H.eq(one(p, '1 0f01 SYNC').fields.pH, 'f0')
+        H.eq(one(p, '1 0f02 GO H 9 f 0').kind, 'T')
+        os.remove(path)
+    end)
+
+    H.it('fpxport_config.lua missing: nothing changes, nothing logged', function()
+        load()
+        logs = {}
+        S.log = function(t) logs[#logs + 1] = t end
+        H.falsy(S.loadUserConfig('no/such/fpxport_config.lua'))
+        H.eq(#logs, 0)
+        H.eq(S.applyConfig(), 0)
+    end)
+
+    H.it('fpxport_config.lua broken or wrong: CONFIG ERROR, the prices in fpxport.lua stay', function()
+        for i, text in ipairs({ 'return {', 'return 5', "error('boom')", "return { prices = 'free' }" }) do
+            load()
+            logs = {}
+            S.log = function(t) logs[#logs + 1] = t end
+            local path = writeCfg(text)
+            S.loadUserConfig(path)
+            H.truthy(logs[1] and logs[1]:find('CONFIG ERROR', 1, true), 'logged, case ' .. i)
+            H.eq(S.applyConfig(), 0, 'case ' .. i)
+            H.eq(S.encodeOffers(S.active.prices.H), S.encodeOffers(S.DEFAULT_PRICES.H), 'defaults kept, case ' .. i)
+            os.remove(path)
+        end
+    end)
+
+    H.it('fpxport_config.lua with an invalid price: checked like M.config (CONFIG ERROR, category default)', function()
+        load()
+        logs = {}
+        S.log = function(t) logs[#logs + 1] = t end
+        local path = writeCfg("return { prices = { H = { { cur = 'g', amount = -1 } } }, sameCityFree = false }")
+        H.truthy(S.loadUserConfig(path))
+        H.eq(S.applyConfig(), 1)
+        H.eq(S.encodeOffers(S.active.prices.H), S.encodeOffers(S.DEFAULT_PRICES.H))
+        H.eq(S.active.sameCityFree, false)
+        os.remove(path)
+    end)
 end)
 
 -----------------------------------------------------------------------------

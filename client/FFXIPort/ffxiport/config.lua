@@ -64,6 +64,8 @@ C.DEFAULTS = T{
     chat_level         = 'quiet', -- Milestone 6B: quiet | normal | debug
     theme              = 'classic', -- 1.2.0: classic | squad | crimson
     expansion          = 'all',   -- 1.2.0: all | base | roz | cop | toau (list filter)
+    close_after_travel = false,   -- 1.3.0: close the window when the server accepts a trip
+    sort               = 'catalog', -- 1.3.0: catalog | name | expansion | status, each also _desc (column headers)
     -- favourites = { ['hp:12'] = true, ... }   created per character, not here
     -- button_x, button_y                       optional, validated when present
 }
@@ -117,7 +119,11 @@ end
 local function clean(k, v)
     if k == 'tab' then
         return (type(v) == 'string' and WINDOW_TABS[v]) and v or nil
-    elseif k == 'only_usable' or k == 'group_by_expansion' or k == 'button' then
+    elseif k == 'sort' then
+        local ok = { catalog = true, name = true, name_desc = true, expansion = true, expansion_desc = true, status = true,
+                     status_desc = true }
+        return (type(v) == 'string' and ok[v]) and v or nil
+    elseif k == 'only_usable' or k == 'group_by_expansion' or k == 'button' or k == 'close_after_travel' then
         if type(v) == 'boolean' then
             return v
         end

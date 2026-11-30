@@ -1,5 +1,5 @@
 --[[
-* FFXIPort (independent frontend) - 1.2.0 (history: CHANGELOG.md)
+* FFXIPort (independent frontend) - 1.3.0 (history: CHANGELOG.md)
 * Project: XI: Forever Offline
 * Copyright (C) 2026 wildthing
 * SPDX-License-Identifier: GPL-3.0-only
@@ -20,7 +20,7 @@
 
 addon.name    = 'FFXIPort';
 addon.author  = 'wildthing';
-addon.version = '1.2.0';
+addon.version = '1.3.0';
 addon.desc    = 'FFXIPort independent frontend - travel, favourites, quiet chat.';
 addon.link    = '';
 
@@ -39,6 +39,7 @@ local window   = require('ffxiport.ui.window');
 local travel   = require('ffxiport.travel');
 local chatlog  = require('ffxiport.chatlog');
 local echo     = require('ffxiport.echo');
+local shared   = require('ffxiport.shared_ui'); -- 1.3.0: the character's theme, shared with the Squads menu and Gambits
 
 syncctl.init(protocol, model, zone);
 catalog.load();
@@ -47,7 +48,7 @@ travel.init({ catalog = catalog, model = model, config = config, protocol = prot
 rows.init({ catalog = catalog, model = model, zone = zone, theme = theme, config = config });
 window.init({
     catalog = catalog, model = model, config = config, syncctl = syncctl,
-    protocol = protocol, zone = zone, theme = theme, rows = rows, travel = travel,
+    protocol = protocol, zone = zone, theme = theme, rows = rows, travel = travel, shared = shared,
 });
 
 local app = {
@@ -487,6 +488,13 @@ travel.handlers.onReport = function (text, isBad)
     if isBad then bad(text, category); else good(text, category); end
 end;
 
+-- 1.3.0 (Discord "ffxiport autohide"): "Close after travel" closes the window once a trip is accepted (or arrived)
+travel.handlers.onAccepted = function ()
+    if window.pref('close_after_travel') == true then
+        window.close();
+    end
+end;
+
 -- Milestone 8: travel responses are correlated by request id in fpx.lua and
 -- delivered only for the current trip; travel.lua applies them.
 protocol.handlers.onTravel = function (result) travel.onResponse(result); end;
@@ -857,7 +865,8 @@ protocol.localName = localName;
 ashita.events.register('text_in', 'ffxiport_text_in', function (e)
     local hide, entry = false, nil;
 
-    if echo.pendingCount() > 0 then
+    -- 1.3.0: also while a refused command's "command error" line may still come (echo.awaitingError)
+    if echo.pendingCount() > 0 or echo.awaitingError(protocol.now()) then
         local ok, h, en = pcall(function ()
             -- Original text first (other addons may prefix e.g. a timestamp
             -- to message_modified), then the modified text. Each field is
@@ -878,6 +887,17 @@ ashita.events.register('text_in', 'ffxiport_text_in', function (e)
         if ok then
             hide, entry = (h == true), en;
         end
+    end
+
+    -- 1.3.0: the game refused one of our commands: the sync is sent again quietly, a trip ends with "nothing requested"
+    if type(entry) == 'table' and entry.refused then
+        pcall(function ()
+            if entry.tag == 'sync' then
+                syncctl.onClientRefused(protocol.now());
+            else
+                travel.onClientRefused(entry.tag);
+            end
+        end);
     end
 
     if chatlog.traceStatus().on then

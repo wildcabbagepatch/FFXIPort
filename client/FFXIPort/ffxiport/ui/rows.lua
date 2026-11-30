@@ -67,10 +67,82 @@ end
 -- only rows of that expansion, in their existing order, on every tab
 -- (including Favorites). It combines with search and "Only what I can use"
 -- as a further AND condition; unlocks and favourites are not touched.
-function R.list(tab, query, onlyUsable, now, expansion)
+-- 1.3.0 (Discord "ffxiport destination sorting"): the column headers sort the list. sort 'catalog' (nil: the catalogue's
+-- order, as before), 'name' (Destination A-Z by the name shown), 'expansion' (Original, Zilart, Promathia, Aht Urhgan,
+-- then A-Z within each) or 'status' (available first, then A-Z); each with '_desc' for the other direction. Ties keep
+-- the catalogue order, so the list never jumps between frames.
+R.SORTS = { 'catalog', 'name', 'name_desc', 'expansion', 'expansion_desc', 'status', 'status_desc' }
+R.EXP_ORDER = { base = 1, roz = 2, cop = 3, toau = 4 }
+-- the sortable columns (header label, sort key)
+R.SORT_COLUMNS = { { label = 'Destination', key = 'name' }, { label = 'Expansion', key = 'expansion' }, { label = 'Status', key = 'status' } }
+
+-- a header click: ascending, then descending, then the game's order again
+function R.nextSort(current, key)
+    if current == key then
+        return key .. '_desc'
+    elseif current == key .. '_desc' then
+        return 'catalog'
+    end
+
+    return key
+end
+
+-- the arrow a header shows: ' ^' ascending, ' v' descending, '' otherwise
+function R.sortMark(current, key)
+    if current == key then
+        return ' ^'
+    elseif current == key .. '_desc' then
+        return ' v'
+    end
+
+    return ''
+end
+
+local function sortList(list, sort)
+    local base = type(sort) == 'string' and sort:gsub('_desc$', '') or nil
+    if base ~= 'name' and base ~= 'expansion' and base ~= 'status' then
+        return list
+    end
+
+    local desc = sort:match('_desc$') ~= nil
+    local keyed = {}
+    for i, item in ipairs(list) do
+        keyed[i] = { item = item, pos = i, name = string.lower(tostring(R.displayName(item.row) or '')),
+                     exp = R.EXP_ORDER[item.row.exp] or 9, status = item.unlocked and 1 or 2 }
+    end
+
+    table.sort(keyed, function(a, b)
+        if base == 'expansion' and a.exp ~= b.exp then
+            if desc then return a.exp > b.exp end
+            return a.exp < b.exp
+        end
+
+        if base == 'status' and a.status ~= b.status then
+            if desc then return a.status > b.status end
+            return a.status < b.status
+        end
+
+        if a.name ~= b.name then
+            if desc and base == 'name' then return a.name > b.name end
+            return a.name < b.name
+        end
+
+        return a.pos < b.pos
+    end)
+
+    local out = {}
+    for i, k in ipairs(keyed) do
+        out[i] = k.item
+    end
+
+    return out
+end
+R.sortList = sortList
+
+function R.list(tab, query, onlyUsable, now, expansion, sort)
     local hasData = D.model.hasData()
     local exp = (expansion ~= nil and expansion ~= 'all') and expansion or nil
-    local parts = { query or '', tostring(onlyUsable and hasData), tostring(D.model.revision()), tostring(exp) }
+    local parts = { query or '', tostring(onlyUsable and hasData), tostring(D.model.revision()), tostring(exp), tostring(sort) }
 
     if tab == 'fav' then
         parts[#parts + 1] = table.concat(D.config.favourites(), ',')
@@ -115,6 +187,8 @@ function R.list(tab, query, onlyUsable, now, expansion)
 
         list = kept
     end
+
+    list = sortList(list, sort)
 
     cache[tab] = { key = key, at = now, list = list }
     return list
@@ -439,11 +513,49 @@ end
 -- emptyText: shown instead of the table when the list is empty.
 -- Returns clickedKey (same form as selectedKey) or nil, and the row whose
 -- star was clicked this frame (or nil). Toggling is up to the caller.
-function R.draw(tab, list, footer, selectedKey, emptyText)
+-- 1.3.0: the header row with clickable sort columns. Returns the sort chosen by a click this frame, or nil.
+local function drawHeaders(tab, sort)
+    local chosen = nil
+    local hasHeader = type(imgui.TableHeader) == 'function'
+
+    imgui.TableNextRow(ImGuiTableRowFlags_Headers or 1)
+    imgui.TableSetColumnIndex(0)
+
+    if hasHeader then
+        imgui.TableHeader('##ffxiport_star_h_' .. tab)
+    end
+
+    for i, col in ipairs(R.SORT_COLUMNS) do
+        imgui.TableSetColumnIndex(i)
+        local label = col.label .. R.sortMark(sort, col.key) .. '##ffxiport_sort_' .. col.key .. '_' .. tab
+        local clicked
+
+        if hasHeader then
+            imgui.TableHeader(label)
+            clicked = imgui.IsItemClicked()
+        else
+            clicked = imgui.Selectable(label, false)
+        end
+
+        if imgui.IsItemHovered() then
+            imgui.SetTooltip('Sort by ' .. string.lower(col.label) .. ' (click again: the other way, a third time: game order)')
+        end
+
+        if clicked then
+            chosen = R.nextSort(sort, col.key)
+        end
+    end
+
+    return chosen
+end
+
+function R.draw(tab, list, footer, selectedKey, emptyText, sort)
     if #list == 0 then
         imgui.TextDisabled(emptyText or 'No destinations match.')
-        return nil, nil
+        return nil, nil, nil
     end
+
+    local newSort = nil
 
     local fav = (tab == 'fav')
     local currentZone = D.zone.current()
@@ -466,7 +578,7 @@ function R.draw(tab, list, footer, selectedKey, emptyText)
             imgui.TableSetupColumn('Destination', ImGuiTableColumnFlags_WidthStretch)
             imgui.TableSetupColumn('Expansion', ImGuiTableColumnFlags_WidthFixed, expW)
             imgui.TableSetupColumn('Status', ImGuiTableColumnFlags_WidthFixed, statusW)
-            imgui.TableHeadersRow()
+            newSort = drawHeaders(tab, sort) -- (1.3.0: was TableHeadersRow; the headers sort the list)
 
             for _, item in ipairs(list) do
                 local clicked, starred = drawRow(item, currentZone, selectedKey, fav)
@@ -484,7 +596,7 @@ function R.draw(tab, list, footer, selectedKey, emptyText)
         end, imgui.EndTable)
     end)
 
-    return clickedKey, starRow
+    return clickedKey, starRow, newSort
 end
 
 return R

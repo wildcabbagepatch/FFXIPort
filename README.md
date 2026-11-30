@@ -1,4 +1,4 @@
-# FFXIPort 1.2.0
+# FFXIPort 1.3.0
 
 FFXIPort is a travel addon for **XI: Forever Offline**. It shows a window with
 every Home Point, Survival Guide, Gate Crystal teleport and Runic Portal
@@ -30,12 +30,18 @@ It has two parts that work together:
   navy with gold, after the XI: Forever Offline Squad window) and Crimson (dark
   with muted burgundy). Switch with the three dots at the top right of the window.
 * **UI scale (1.2.0):** 70 % to 200 % (text, buttons, rows, spacing) from the
-  small **UI** button next to the dots.
+  small **Options** button next to the dots.
 * **Favourite star (1.2.0):** a drawn star; outline = not a favourite, filled
   = favourite.
 * **Optional floating button (1.2.0):** a small draggable button (just the
   button, no panel around it) that opens and closes FFXIPort; off by default
-  (turn it on under **UI**).
+  (turn it on under **Options**).
+* **Sorting (1.3.0):** click the Destination, Expansion or Status column header
+  (again for the other direction, a third time for the game's order).
+* **Close after travel (1.3.0):** an Options checkbox that closes the window when
+  a trip is accepted.
+* **Shared theme (1.3.0):** in XI: Forever Offline the theme follows the
+  character's theme of the Squads menu and Gambits once one is picked.
 * Unlocks, prices and your gil / CP / Imperial Standing come from the server
   and refresh automatically after login, after reloading the addon and after
   every zone change.

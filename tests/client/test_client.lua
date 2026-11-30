@@ -55,6 +55,11 @@ fpx.localName = function () return W.localName end
 syncctl.init(fpx, model, zone)
 travel.init({ catalog = catalog, model = model, config = config, protocol = fpx, zone = zone })
 
+-- 1.3.0: the released wait before the first sync is 6 s; these tests keep the 2 s they were written with (the 1.3.0
+-- tests below check the 6 s on their own)
+local RELEASED_SETTLE_MS = syncctl.STARTUP_SETTLE_MS
+syncctl.STARTUP_SETTLE_MS = 2000
+
 local function resetWorld(opts)
     opts = opts or {}
     setClock(100000)
@@ -734,12 +739,33 @@ H.describe('travel: failed or interrupted', function ()
         H.eq(travel.state(), 'idle')
     end)
 
-    H.it('zone change before the answer: unknown, a later reply is not applied', function ()
+    -- 1.3.0 (Discord: "timeout even when I teleport successfully"): the accepted reply can be swallowed by the zone change
+    H.it('zone change before the answer, ending at the destination: travel complete, then a refresh sync', function ()
         synced({ hp = { 9 } })
         W.deliver = false
         H.truthy(travel.go('hp', 9, 'gil'))
         run(200)
         zone.episode = true
+        run(9000) -- (longer than the protocol's GO timeout: the zone change decides, not the missing reply)
+        H.eq(travel.state(), 'sent', 'waiting for the arrival, no warning while zoning')
+        zone.zone = rowOf('hp', 9).zone
+        zone.episode = false
+        run(200)
+        H.eq(travel.state(), 'idle')
+        local last = W.reports[#W.reports]
+        H.falsy(last.bad); H.truthy(last.text:find('Travel complete'))
+        for _, rep in ipairs(W.reports) do H.falsy(rep.text:find('No answer'), 'no timeout warning') end
+    end)
+
+    H.it('zone change before the answer, ending elsewhere: unknown, a later reply is not applied', function ()
+        synced({ hp = { 9 } })
+        W.deliver = false
+        H.truthy(travel.go('hp', 9, 'gil'))
+        run(200)
+        zone.episode = true
+        run(200)
+        zone.zone = 999
+        zone.episode = false
         run(200)
         H.eq(travel.state(), 'unknown')
         local balance = model.balance('gil')
@@ -1041,6 +1067,93 @@ H.describe('quiet chat and echo suppression', function ()
         H.falsy(echo.isOwnCommand('go#1', '!fpx 1 a1b2c3d4e5f6 0001 GO H 9 g 500 extra'))
         H.truthy(echo.isOwnCommand('go#1', '!fpx 1 a1b2c3d4e5f6 00af GO R 6 i 100'))
         H.falsy(echo.isOwnCommand('go#1', '!fpx 1 00af GO R 6 i 100'), 'RC3 shape without sid')
+    end)
+
+    -- 1.3.0 (Discord "Strange chat command on login"): the game refuses typed commands right after login
+    H.it('the first sync waits 6 s after login (1.3.0)', function ()
+        H.eq(RELEASED_SETTLE_MS, 6000)
+        syncctl.STARTUP_SETTLE_MS = RELEASED_SETTLE_MS
+        resetWorld({ hp = { 9 } })
+        run(5500)
+        local early = #W.sent
+        run(1000)
+        local later = #W.sent
+        syncctl.STARTUP_SETTLE_MS = 2000
+        H.eq(early, 0, 'nothing sent before 6 s of readiness')
+        H.eq(later, 1, 'the first sync after 6 s')
+    end)
+
+    H.it('a command the game refused: both lines hidden, the sync sent again quietly (1.3.0)', function ()
+        resetWorld({ hp = { 9 } })
+        W.deliver = false -- (the server never hears it: the game refused it)
+        run(3600)
+        H.eq(#W.sent, 1)
+        local line = W.sent[1]:gsub('^/say ', '')
+        local t0 = W.t
+        local hide, entry = echo.filter({ '>> /say ' .. line }, 'Tester', 'quiet', t0)
+        H.truthy(hide, 'the refused echo is hidden'); H.truthy(entry and entry.refused, 'and reported as refused')
+        H.truthy(echo.awaitingError(t0))
+        local hideErr, errEntry = echo.filter({ '...A command error occurred.' }, 'Tester', 'quiet', t0 + 100)
+        H.truthy(hideErr, 'the error line is hidden'); H.falsy(errEntry)
+        H.falsy(echo.awaitingError(t0 + 100))
+        H.falsy(echo.filter({ '...A command error occurred.' }, 'Tester', 'quiet', t0 + 200), 'a second error line is not ours')
+        syncctl.onClientRefused(W.t)
+        W.deliver = true
+        W.pending = nil
+        run(5200) -- (the protocol's sync timeout)
+        run(1200)
+        H.eq(#W.sent, 2, 'sent again')
+        run(300)
+        H.eq(lastEvent(), 'ok')
+        H.falsy(syncctl.status().retryUsed, 'the one retry is still unused')
+        for _, rep in ipairs(W.reports) do H.falsy(rep.text and rep.text:find('No answer'), 'no warning') end
+    end)
+
+    H.it('only our own refused command is recognised (1.3.0)', function ()
+        resetWorld({ hp = { 9 } })
+        echo.onBeforeDispatch('sync', '!fpx 1 a1b2c3d4e5f6 0001 SYNC', W.t)
+        local hide, entry = echo.filter({ '>> /say hello there' }, 'Tester', 'quiet', W.t)
+        H.falsy(hide); H.falsy(entry)
+        H.falsy(echo.filter({ '...A command error occurred.' }, 'Tester', 'quiet', W.t), 'no error line expected')
+        local h2, e2 = echo.filter({ '>> /say !fpx 1 a1b2c3d4e5f6 0001 SYNC' }, 'Tester', 'normal', W.t)
+        H.falsy(h2, 'shown when not quiet'); H.truthy(e2 and e2.refused)
+    end)
+
+    H.it('a refused trip command ends the trip with "nothing requested" (1.3.0)', function ()
+        synced({ hp = { 9 } })
+        W.deliver = false
+        H.truthy(travel.go('hp', 9, 'gil'))
+        run(200)
+        H.eq(travel.state(), 'sent')
+        local found = false
+        for i = 1, 10 do if travel.onClientRefused('go#' .. i) then found = true break end end
+        H.truthy(found, 'the current trip was refused')
+        H.eq(travel.state(), 'idle')
+        H.truthy(W.reports[#W.reports].text:find('Nothing was requested'))
+        run(9000)
+        H.eq(travel.state(), 'idle', 'the later protocol timeout changes nothing')
+    end)
+
+    H.it('an accepted trip, and an arrival whose reply was lost, signal onAccepted (close after travel, 1.3.0)', function ()
+        local calls = 0
+        local before = travel.handlers.onAccepted
+        travel.handlers.onAccepted = function () calls = calls + 1 end
+        synced({ hp = { 9 } })
+        goAndWait('hp', rowOf('hp', 9), 'gil')
+        H.eq(calls, 1, 'accepted')
+        synced({ hp = { 9 } })
+        W.deliver = false
+        H.truthy(travel.go('hp', 9, 'gil'))
+        run(200)
+        zone.episode = true; run(200)
+        zone.zone = rowOf('hp', 9).zone; zone.episode = false; run(200)
+        H.eq(calls, 2, 'arrival')
+        synced({ hp = { 9 } })
+        W.player.gil = 0
+        H.truthy(travel.go('hp', 9, 'gil'))
+        run(9000)
+        H.eq(calls, 2, 'a refused trip never signals')
+        travel.handlers.onAccepted = before
     end)
 
     H.it('frames never reach chat; protocol info only in debug', function ()

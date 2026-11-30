@@ -4,6 +4,34 @@ All notable changes to FFXIPort. Versions before 1.1.0 belong to the earlier
 independent frontend and its previous server module (see
 docs/PROVENANCE-M8.md); their history is kept in the project's earlier records.
 
+## 1.3.0
+
+From the XI: Forever Offline Discord reports. The FPX/1 protocol and the
+catalogue are unchanged.
+
+* **No false warning after a successful teleport.** The server sends its
+  accepted reply right before it moves the character, and the zone change can
+  swallow it. A zone change that starts while the request is unanswered and
+  ends in the trip's destination zone now counts as the arrival ("Travel
+  complete"); anywhere else the outcome stays unknown, as before.
+* **No "A command error occurred" at login.** The first sync waits 6 s after
+  login (was 2 s). If the game still refuses the command, its ">> /say !fpx
+  ..." and "...A command error occurred." lines are hidden (quiet chat) and the
+  sync is sent again quietly, without using the one retry. A refused trip
+  command ends with "Nothing was requested".
+* **Sort by clicking a column header** (Destination, Expansion, Status):
+  ascending, a second click the other way, a third click back to game order.
+  An arrow marks the sorted column; saved per character.
+* **Close after travel** (Options, off by default): the window closes when a
+  trip is accepted. A refused trip keeps it open.
+* **Shared theme:** the theme follows the character's XI: Forever Offline
+  theme (config/addons/xiforever/<Name>_<Id>/ui.cfg, shared with the Squads
+  menu and Gambits) once one is picked; a theme dot writes it. Without that
+  file FFXIPort keeps its own saved theme.
+* The **"UI" button is now "Options"**.
+* **Server: `modules/custom/lua/fpxport_config.lua`** for a server owner's
+  prices; no update overwrites it (docs/SERVER-MODULE.md).
+
 ## 1.2.0 — release
 
 Changes since the published 1.1.0. The FPX/1 protocol, the destination

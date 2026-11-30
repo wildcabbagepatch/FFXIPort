@@ -54,6 +54,7 @@ local S = {
     reported    = {},
     override    = {},  -- 1.2.0: UI preferences set before login (session only)
     buttonBuf   = { false },
+    closeBuf    = { false }, -- 1.3.0: "Close after travel"
     float       = { open = { true }, pos = nil, drag = nil, moved = false },
     note        = nil, -- { text, at }: short message after a refused Refresh
     selected    = {},  -- [tab] = row id (session only)
@@ -372,7 +373,7 @@ local function drawThemeControls()
     local th     = D.theme
     local size   = imgui.GetTextLineHeight()
     local gap    = th.s(3)
-    local uiW    = textW('UI') + th.s(12)
+    local uiW    = textW('Options') + th.s(12) -- 1.3.0: "Options" (was "UI"), as in the Squads menu and Gambits
     local width  = 3 * size + 2 * gap + th.s(8) + uiW
 
     rightAligned(width)
@@ -391,17 +392,22 @@ local function drawThemeControls()
         if clicked then
             setPref('theme', name)
             th.use(name)
+
+            -- 1.3.0: the character's shared choice too (Squads menu, Gambits), only for a logged-in character
+            if D.shared ~= nil and D.config.persistable() then
+                pcall(D.shared.pick, name)
+            end
         end
     end
 
     imgui.SameLine(0, th.s(8))
 
-    if imgui.SmallButton('UI##ffxiport_options_btn') then
+    if imgui.SmallButton('Options##ffxiport_options_btn') then
         imgui.OpenPopup('##ffxiport_options')
     end
 
     if imgui.IsItemHovered() then
-        imgui.SetTooltip('UI scale and floating button')
+        imgui.SetTooltip('Size, close after travel and the floating button (sort: click a column header)')
     end
 end
 
@@ -467,7 +473,20 @@ local function drawOptions()
             end
         end
 
-        imgui.TextDisabled('Theme: ' .. th.NAMES[th.current] .. ' (dots at the top right)')
+        imgui.Separator()
+
+        -- 1.3.0 (Discord "ffxiport autohide"): close the window once the server accepted a trip
+        S.closeBuf[1] = pref('close_after_travel') == true
+
+        if imgui.Checkbox('Close after travel##ffxiport_close_after', S.closeBuf) then
+            setPref('close_after_travel', S.closeBuf[1] == true)
+        end
+
+        if imgui.IsItemHovered() then
+            imgui.SetTooltip('Closes FFXIPort when a trip is accepted. A refused trip keeps it open, so you can read why.')
+        end
+
+        imgui.TextDisabled('Theme: ' .. th.NAMES[th.current] .. ' (dots at the top right; shared with the Squads menu and Gambits)')
     end, imgui.EndPopup)
 end
 
@@ -576,7 +595,7 @@ local function drawTabs(now)
     D.rows.guarded(imgui.BeginTabBar('##ffxiport_tabs'), function ()
         for _, t in ipairs(W.TABS) do
             local tab, label = t[1], t[2]
-            local list = D.rows.list(tab, query, only, now, expansion)
+            local list = D.rows.list(tab, query, only, now, expansion, pref('sort'))
 
             if filtering then
                 label = string.format('%s (%d)', label, #list)
@@ -605,7 +624,12 @@ local function drawTabs(now)
                     emptyText = W.FAV_EMPTY
                 end
 
-                local clicked, starRow = D.rows.draw(tab, list, footer, S.selected[tab], emptyText)
+                local clicked, starRow, newSort = D.rows.draw(tab, list, footer, S.selected[tab], emptyText, pref('sort') or 'catalog')
+
+                -- 1.3.0: a column header was clicked: the new order, saved per character
+                if newSort ~= nil then
+                    setPref('sort', newSort)
+                end
 
                 if starRow ~= nil then
                     -- Star toggle (config validates; refused before login).
@@ -775,8 +799,17 @@ end
 --   4. any failure closes the window and is reported once.
 -- Applies the per-character theme and scale (cheap; every frame, so changes
 -- and character switches take effect at once without a reload).
-function W.applySettings()
-    D.theme.use(pref('theme'))
+-- 1.3.0: the character's shared theme (the Squads menu's and Gambits' ui.cfg, ffxiport/shared_ui.lua) wins while the
+-- player has picked one; without it FFXIPort's own saved theme is used, as before. Only for a logged-in character.
+function W.applySettings(now)
+    local shared = nil
+
+    if D.shared ~= nil and D.config.persistable() then
+        local ok, th = pcall(D.shared.poll, now)
+        shared = ok and th or nil
+    end
+
+    D.theme.use(shared or pref('theme'))
     D.theme.setScale(pref('scale'))
 end
 
@@ -943,7 +976,7 @@ function W.renderButton(now)
 end
 
 function W.render(now)
-    W.applySettings()
+    W.applySettings(now)
     W.renderButton(now)
 
     if not S.open[1] then

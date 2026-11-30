@@ -1,4 +1,4 @@
-# executed 2026-11-18 14:45:06 +01:00 with LuaJIT 2.1.1720049189 -- Copyright (C) 2005-2023 Mike Pall. https://luajit.org/ on FFXIPort 1.2.0; exit code 0
+# executed 2026-12-01 00:10:51 +01:00 with LuaJIT 2.1.1720049189 -- Copyright (C) 2005-2023 Mike Pall. https://luajit.org/ on FFXIPort 1.3.0; exit code 0
 PASS  registration > registers !fpx with permission 0 and a whole-line parameter
 PASS  registration > falls back to xi.commands when registerCommand is absent
 PASS  registration > declares onGameIn override that resets session on login only
@@ -72,9 +72,13 @@ PASS  configurable prices > invalid entries are rejected, logged, and fall back 
 PASS  configurable prices > one invalid category does not affect the valid ones
 PASS  configurable prices > invalid sameCityFree is rejected and stays true
 PASS  configurable prices > the shipped file validates without errors at load
+PASS  configurable prices > fpxport_config.lua: its categories replace the defaults; the others stay; then synced and charged
+PASS  configurable prices > fpxport_config.lua missing: nothing changes, nothing logged
+PASS  configurable prices > fpxport_config.lua broken or wrong: CONFIG ERROR, the prices in fpxport.lua stay
+PASS  configurable prices > fpxport_config.lua with an invalid price: checked like M.config (CONFIG ERROR, category default)
 PASS  framing > splits long bodies into <=128 byte chunks with header (fits LSB Mes[150])
 PASS  framing > a maximum-size body (2048) needs exactly 16 frames of at most 150 bytes
 PASS  framing > every frame of a fully unlocked snapshot fits the 150-byte chat field
 PASS  framing > adler32 matches the published reference value
 PASS  framing > bitmap encoding
-server: 78 passed, 0 failed, 78 total
+server: 82 passed, 0 failed, 82 total

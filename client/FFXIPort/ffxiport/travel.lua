@@ -322,6 +322,13 @@ local function report(text, bad)
     end
 end
 
+-- 1.3.0: a trip was accepted by the server, or arrived (the owner may close the window: "Close after travel")
+local function accepted()
+    if type(TR.handlers.onAccepted) == 'function' then
+        pcall(TR.handlers.onAccepted)
+    end
+end
+
 local function needSync(reason)
     if type(TR.handlers.onNeedSync) == 'function' then
         pcall(TR.handlers.onNeedSync, reason)
@@ -530,6 +537,20 @@ local function onCorrection(result)
     return true
 end
 
+-- 1.3.0: echo.lua saw the game refuse this trip's command (">> /say !fpx ... GO ...", "A command error occurred"): it
+-- never reached the server, so nothing was charged or moved. Returns true when it was the current trip.
+function TR.onClientRefused(tag)
+    local trip = ST.trip
+
+    if trip == nil or trip.tag ~= tag or ST.state ~= 'sent' then
+        return false
+    end
+
+    toIdle()
+    report('The game refused the travel command (too soon after login or zoning). Nothing was requested; try again.', true)
+    return true
+end
+
 -- fpx.handlers.onTravel. result: { status, tag, rid, kind, fields, reasons, correction }
 -- Returns true when applied to the current trip.
 function TR.onResponse(result)
@@ -552,6 +573,12 @@ function TR.onResponse(result)
     end
 
     if result.status == 'timeout' then
+        -- 1.3.0: a zone change already began (or is under way): the arrival decides (TR.tick), not the missing reply
+        if trip.zoneStarted or D.zone.inProgress() then
+            trip.zoneStarted = true
+            return true
+        end
+
         toUnknown('No answer to the trip request. The trip may or may not have happened; refreshing.')
         return true
     end
@@ -567,8 +594,9 @@ function TR.onResponse(result)
         applyBalances(f)
         ST.state         = 'accepted'
         trip.acceptedAt  = now()
-        trip.zoneStarted = false
+        trip.zoneStarted = trip.zoneStarted == true -- (1.3.0: a reply that arrives after the zone change began keeps it)
         report('Accepted - travelling (' .. paidText(f.pay) .. ').', false)
+        accepted()
         return true
     end
 
@@ -645,10 +673,23 @@ function TR.tick(t)
             end
         end
     elseif ST.state == 'sent' and trip ~= nil then
-        if trip.sentAt ~= nil and (t - trip.sentAt) > TR.RESPONSE_MS then
+        -- 1.3.0: the server sends its accepted reply right before it moves the character, and the zone change can swallow
+        -- it ("timeout even when I teleport successfully"). A zone change that starts while the request is unanswered and
+        -- ends in the trip's destination zone is the arrival; anywhere else the outcome stays unknown.
+        if D.zone.inProgress() then
+            trip.zoneStarted = true
+        elseif trip.zoneStarted then
+            if trip.destZone ~= nil and D.zone.current() == trip.destZone then
+                ST.hold = { tag = trip.tag, gen = trip.gen, untilAt = t + TR.STATUS_GRACE_MS }
+                toIdle()
+                report('Travel complete (zone change finished).', false)
+                needSync('arrival; the accepted reply was lost to the zone change')
+                accepted()
+            else
+                toUnknown('A zone change happened before the server answered, and it did not end at the destination. Refreshing.')
+            end
+        elseif trip.sentAt ~= nil and (t - trip.sentAt) > TR.RESPONSE_MS then
             toUnknown('No answer to the trip request. The trip may or may not have happened; refreshing.')
-        elseif D.zone.inProgress() then
-            toUnknown('A zone change started before the server answered. The result will be checked after arrival.')
         end
     elseif ST.state == 'accepted' and trip ~= nil then
         local zoning = D.zone.inProgress()

@@ -25,7 +25,11 @@
 local C = {}
 
 C.RETRY_DELAY_MS     = 5000
-C.STARTUP_SETTLE_MS  = 2000 -- readiness must hold this long before the initial request
+-- readiness must hold this long before the initial request. 1.3.0: 6 s (was 2 s): right after login the game still refuses
+-- typed commands ("...A command error occurred.", Discord "Strange chat command on login")
+C.STARTUP_SETTLE_MS  = 6000
+C.REFUSED_RESEND_MS  = 1000 -- 1.3.0: after the game refused a sync command, it is sent again this long after its timeout
+C.REFUSED_MAX        = 3    -- ... at most this many times per session (they never use the one retry)
 C.STARTUP_RECHECK_MS = 1000 -- after a refused initial request: wait, never retry every frame
 
 C.handlers = {}
@@ -46,6 +50,8 @@ local S = {
     wantSince  = nil,
     retryAt    = nil,
     retryUsed  = false,
+    refusedOpen  = false, -- 1.3.0: the game refused the sync command now in flight (echo.lua)
+    refusedCount = 0,     -- 1.3.0: refused sync commands this session
     lastAction = 'none',
     counts     = { manual = 0, auto = 0, retry = 0, startup = 0, ok = 0, invalid = 0, timeout = 0, skipped = 0, fallback = 0 },
 }
@@ -128,7 +134,13 @@ function C.onSyncState(state, result)
     elseif state == 'timeout' then
         S.counts.timeout = S.counts.timeout + 1
 
-        if S.want then
+        if S.refusedOpen and S.refusedCount <= C.REFUSED_MAX then
+            -- 1.3.0: the game itself refused the command (too early after login): no server was asked, so this is no
+            -- failed attempt. Sent again quietly; the one retry stays unused.
+            S.refusedOpen = false
+            S.retryAt     = t + C.REFUSED_RESEND_MS
+            S.lastAction  = 'the game refused the sync command; sending it again'
+        elseif S.want then
             -- Sent before a zone change completed; the pending zone re-sync
             -- replaces it, so the retry is not used here.
             S.lastAction = 'timeout ignored (zone re-sync pending)'
@@ -149,7 +161,15 @@ function C.onSyncState(state, result)
 
     if state == 'ok' or state == 'invalid' or state == 'timeout' or state == 'send_failed' then
         S.origin = nil
+        S.refusedOpen = false
     end
+end
+
+-- 1.3.0: echo.lua saw the game refuse FFXIPort's sync command (">> /say !fpx ... SYNC", "A command error occurred").
+function C.onClientRefused(t)
+    S.refusedCount = S.refusedCount + 1
+    S.refusedOpen  = true
+    S.lastAction   = 'the game refused the sync command (' .. S.refusedCount .. ' this session)'
 end
 
 -- zone.handlers.onComplete is routed here.
@@ -208,6 +228,8 @@ function C.resetSession()
     S.startup   = 'pending' -- 7A: the new character gets its own initial sync
     S.readySince    = nil
     S.startupNextAt = nil
+    S.refusedOpen   = false
+    S.refusedCount  = 0
     S.lastAction = 'session reset'
 end
 

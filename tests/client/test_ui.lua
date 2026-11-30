@@ -690,5 +690,151 @@ H.describe('rc.2: settings before login', function ()
     end)
 end)
 
+-----------------------------------------------------------------------------
+-- 1.3.0: sorting, close after travel, the Options button, the shared theme
+-----------------------------------------------------------------------------
+H.describe('1.3.0 sorting and close after travel', function ()
+    H.it('defaults: game order, close after travel off; bad values fall back', function ()
+        H.eq(config.get('sort'), 'catalog')
+        H.eq(config.get('close_after_travel'), false)
+        config.set('sort', 'nonsense')
+        H.eq(config.get('sort'), 'catalog')
+        config.set('close_after_travel', 'yes')
+        H.eq(config.get('close_after_travel'), false)
+    end)
+
+    H.it('clicking a column header sorts: ascending, descending, then game order again', function ()
+        window.open('hp')
+        frame()
+        IS.clicks['ffxiport_sort_name_hp'] = true
+        frame()
+        H.eq(config.get('sort'), 'name')
+        IS.clicks['ffxiport_sort_name_hp'] = true
+        frame()
+        H.eq(config.get('sort'), 'name_desc')
+        IS.clicks['ffxiport_sort_name_hp'] = true
+        frame()
+        H.eq(config.get('sort'), 'catalog')
+        IS.clicks['ffxiport_sort_status_hp'] = true
+        frame()
+        H.eq(config.get('sort'), 'status')
+        frame() -- (the arrow shows from the next frame)
+        local labels = table.concat(MK.calls('Selectable'), '|')
+        H.truthy(labels:find('Status ^##ffxiport_sort_status_hp', 1, true), 'the sorted column shows its arrow')
+        IS.clicks['ffxiport_sort_expansion_hp'] = true
+        frame()
+        H.eq(config.get('sort'), 'expansion', 'another column starts ascending')
+
+        local st = rows.list('hp', '', false, now + 5000, 'all', 'status')
+        local avail, seenLocked = true, false
+        for _, item in ipairs(st) do
+            if item.unlocked ~= true then seenLocked = true elseif seenLocked then avail = false end
+        end
+        H.truthy(avail, 'status: available first')
+        local desc = rows.list('hp', '', false, now + 5000, 'all', 'name_desc')
+        H.truthy(string.lower(rows.displayName(desc[1].row)) >= string.lower(rows.displayName(desc[#desc].row)), 'Z-A')
+        config.set('sort', 'name')
+        local list = rows.list('hp', '', false, now + 5000, 'all', 'name')
+        local sorted = true
+        for i = 2, #list do
+            if string.lower(rows.displayName(list[i - 1].row)) > string.lower(rows.displayName(list[i].row)) then sorted = false end
+        end
+        H.truthy(#list > 10 and sorted, 'Home Points A-Z')
+        local byExp = rows.list('hp', '', false, now + 5000, 'all', 'expansion')
+        local order, last = rows.EXP_ORDER, 0
+        local grouped = true
+        for _, item in ipairs(byExp) do
+            local e = order[item.row.exp] or 9
+            if e < last then grouped = false end
+            last = e
+        end
+        H.truthy(grouped, 'expansions in order')
+        local plain = rows.list('hp', '', false, now + 5000, 'all', 'catalog')
+        H.eq(plain[1].row.id, catalog.rows('hp')[1].id, 'game order unchanged')
+        config.set('sort', 'catalog')
+    end)
+
+    H.it('the Options button reads "Options" and its tooltip names the choices', function ()
+        window.open('hp')
+        frame()
+        local found = false
+        for _, label in ipairs(MK.calls('SmallButton')) do
+            if label == 'Options##ffxiport_options_btn' then found = true end
+        end
+        H.truthy(found, 'Options button')
+    end)
+
+    H.it('close after travel: the checkbox saves it per character', function ()
+        window.open('hp')
+        IS.clicks['ffxiport_options_btn'] = true
+        frame()
+        IS.clicks['ffxiport_close_after'] = true
+        frame()
+        H.eq(config.get('close_after_travel'), true)
+        IS.clicks['ffxiport_close_after'] = true
+        frame()
+        H.eq(config.get('close_after_travel'), false)
+    end)
+end)
+
+H.describe('1.3.0 shared theme (config/addons/xiforever/<Name>_<Id>/ui.cfg)', function ()
+    local shared = require('ffxiport.shared_ui')
+    local base = os.tmpname()
+    os.remove(base)
+    local install = base .. '_inst/'
+    local function mkdir(p)
+        if package.config:sub(1, 1) == '\\' then os.execute('mkdir "' .. p:gsub('/', '\\') .. '" 2>nul')
+        else os.execute('mkdir -p "' .. p .. '"') end
+    end
+    local id = function () return 'Alpha_4242' end
+
+    H.it('no file: no shared theme (FFXIPort keeps its own)', function ()
+        shared.reset()
+        H.eq(shared.poll(1000, id, install), nil)
+    end)
+
+    H.it('picking writes the theme line and keeps the other lines', function ()
+        shared.reset()
+        local dir = install .. 'config/addons/xiforever/Alpha_4242/'
+        mkdir(dir)
+        local f = io.open(dir .. 'ui.cfg', 'w'); f:write('theme=classic\nsize=120\n'); f:close()
+        H.truthy(shared.pick('squad', id, install, mkdir))
+        local text = io.open(dir .. 'ui.cfg', 'r'):read('*a')
+        H.truthy(text:find('theme=squad', 1, true)); H.truthy(text:find('size=120', 1, true), 'other lines kept')
+        H.falsy(text:find('theme=classic', 1, true), 'one theme line')
+        shared.reset()
+        H.eq(shared.poll(5000, id, install), 'squad')
+    end)
+
+    H.it('an unknown theme name counts as none; read again after POLL_MS and when the character changes', function ()
+        shared.reset()
+        local dir = install .. 'config/addons/xiforever/Alpha_4242/'
+        local f = io.open(dir .. 'ui.cfg', 'w'); f:write('theme=neon\n'); f:close()
+        H.eq(shared.poll(10000, id, install), nil)
+        f = io.open(dir .. 'ui.cfg', 'w'); f:write('theme=crimson\n'); f:close()
+        H.eq(shared.poll(10100, id, install), nil, 'not re-read within POLL_MS')
+        H.eq(shared.poll(11100, id, install), 'crimson', 're-read after POLL_MS')
+        H.eq(shared.poll(11200, function () return nil end, install), nil, 'no character: none')
+    end)
+
+    H.it('the window uses the shared theme while one is chosen, and a dot click writes it', function ()
+        shared.reset()
+        local wrote = nil
+        local fake = { poll = function () return 'crimson' end, pick = function (name) wrote = name return true end }
+        window.init({ catalog = catalog, model = model, config = config, syncctl = syncctl, protocol = protocol,
+            zone = zone, theme = theme, rows = rows, travel = travel, widgets = widgets, shared = fake })
+        config.set('theme', 'classic')
+        window.open('hp')
+        frame()
+        H.eq(theme.current, 'crimson', 'shared theme wins over the own saved one')
+        IS.clicks['ffxiport_theme_squad'] = true
+        fake.poll = function () return wrote end
+        frame()
+        H.eq(wrote, 'squad', 'the pick is shared')
+        window.init({ catalog = catalog, model = model, config = config, syncctl = syncctl, protocol = protocol,
+            zone = zone, theme = theme, rows = rows, travel = travel, widgets = widgets })
+    end)
+end)
+
 local ok = H.report('ui (mocked ImGui)')
 os.exit(ok and 0 or 1)

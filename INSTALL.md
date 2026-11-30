@@ -1,4 +1,4 @@
-# Installing FFXIPort 1.2.0
+# Installing FFXIPort 1.3.0
 
 FFXIPort has two parts and both are needed: the **server module** (installed
 once on the XI: Forever Offline server) and the **Ashita addon** (installed by
@@ -75,7 +75,7 @@ the server could not confirm (see `docs/SERVER-MODULE.md`).
 4. Copy the `FFXIPort` folder from this package's `client/` folder to
    `Ashita/addons/`. You should now have `Ashita/addons/FFXIPort/FFXIPort.lua`.
 5. In game: `/addon load FFXIPort`. You should see
-   `FFXIPort 1.2.0 loaded. /port opens the window, /port sync synchronizes.`
+   `FFXIPort 1.3.0 loaded. /port opens the window, /port sync synchronizes.`
 6. To load it automatically, add `/addon load FFXIPort` to your Ashita
    startup script (for example `Ashita/scripts/default.txt`).
 
@@ -88,7 +88,7 @@ before.
 
 ## 3. Check that it works
 
-1. About 2 seconds after login the window's status shows **Synchronized.**
+1. About 6 seconds after login the window's status shows **Synchronized.**
    (open it with `/port`).
 2. `/port status` shows "frames" above 0, "responses" above 0 and "foreign: 0".
 3. Travel to an unlocked Home Point in the same city: it is free.
